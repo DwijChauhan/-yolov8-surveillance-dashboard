@@ -70,6 +70,13 @@ ALERT_COOLDOWN_SECONDS = 10
 MAX_RECENT_ALERTS = 10
 ENABLE_SOUND_ALERT = False
 ENABLE_EMAIL_ALERT = False
+INCIDENTS_DIR = ROOT / "incidents"
+INCIDENT_SNAPSHOTS_DIR = INCIDENTS_DIR / "snapshots"
+INCIDENT_CLIPS_DIR = INCIDENTS_DIR / "clips"
+ENABLE_INCIDENT_SNAPSHOTS = True
+ENABLE_INCIDENT_CLIPS = True
+INCIDENT_CLIP_MAX_FRAMES = 24
+INCIDENT_CLIP_FPS = 8.0
 
 LOGGING_DIR = ROOT / "logs"
 DETECTIONS_DB_FILE = LOGGING_DIR / "detections.db"
@@ -113,6 +120,8 @@ def _default_alert_state():
         "support_warning": None,
         "zone_points": [],
         "alert_boxes": [],
+        "helmet_status_counts": {},
+        "helmet_status_boxes": [],
         "fps": 0.0,
         "tracked_objects": 0,
     }

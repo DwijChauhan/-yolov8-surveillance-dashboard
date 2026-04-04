@@ -1,6 +1,6 @@
 # Smart AI Surveillance System with Real-Time Alerts and Analytics
 
-This project upgrades the original YOLOv8 + DeepSORT + Streamlit demo into a more production-oriented surveillance workflow with real-time alerts, persistent detection logging, analytics, zone monitoring, and movement heatmaps.
+This project upgrades the original YOLOv8 + DeepSORT + Streamlit demo into a more production-oriented surveillance workflow with real-time alerts, persistent detection logging, analytics, zone monitoring, movement heatmaps, and incident capture.
 
 ## Overview
 
@@ -15,11 +15,12 @@ It now extends them into a smarter surveillance dashboard for operational monito
 
 - People counting with threshold alerts
 - Intrusion detection inside configurable zones
-- Helmet-compliance monitoring when the model supports helmet classes
+- Helmet-compliance monitoring with dedicated helmet models
 - Real-time alerting with cooldown protection
 - Persistent SQLite detection logging
 - Analytics panels with charts and recent detection history
 - Movement heatmap generation from tracked object paths
+- Incident snapshot and clip capture on alerts
 - FPS visibility and frame-skipping controls for smoother live processing
 
 ## Before vs After
@@ -41,6 +42,7 @@ It now extends them into a smarter surveillance dashboard for operational monito
 - Restricted-zone rectangle or polygon configuration
 - Heatmap visualization for movement density
 - Optional sound and SMTP email alerts
+- Alert snapshot and short incident clip saving
 - Lower-latency controls such as `yolov8n` recommendation and frame skipping
 
 ## Architecture
@@ -54,42 +56,46 @@ The existing codebase was extended, not rebuilt from scratch.
 - `config.py`
   Shared app configuration and runtime state
 - `surveillance/processor.py`
-  End-to-end frame pipeline for detection, tracking, alerts, logging, and overlays
+  End-to-end frame pipeline for detection, tracking, alerts, logging, overlays, and incident capture
 - `surveillance/detection/analytics.py`
-  Use-case logic for people counting, intrusion detection, and helmet logic
+  Use-case logic for people counting, intrusion detection, and helmet status classification
 - `surveillance/tracking/deepsort_tracker.py`
   DeepSORT tracking, trajectories, line counting, and track overlays
 - `surveillance/tracking/heatmap.py`
   Movement heatmap generation
 - `surveillance/alerts/manager.py`
-  Alert logging plus optional sound and email delivery
+  Alert logging, incident artifact saving, and optional sound/email delivery
 - `surveillance/storage/detection_logger.py`
   SQLite detection persistence
 - `surveillance/ui/dashboard.py`
-  Sidebar controls, alert panel, analytics panel, and charts
+  Sidebar controls, alert panel, analytics panel, charts, and latest incident preview
 
-## Mandatory Use Case Implemented
+## Supported Workflows
 
 ### People Counting with Limit
 
-This is the primary fully implemented real-world workflow.
+- Counts detected people in each frame
+- Triggers alerts when a configurable threshold is exceeded
 
-- The system counts detected people in each frame
-- A configurable threshold is set from the sidebar
-- If the live count exceeds the threshold, an alert is triggered
-- The UI highlights the alert, logs the event, and increments violation analytics
+### Intrusion Detection
 
-Additional supported workflows:
+- Supports rectangle or polygon restricted zones
+- Triggers alerts when tracked objects enter the zone
 
-- Intrusion detection with rectangle or polygon zone selection
-- Helmet detection when the loaded model contains `helmet` or `hardhat` classes
+### Helmet Detection
+
+- Uses a dedicated helmet model alongside the main person detector
+- Classifies people as `With Helmet`, `Without Helmet`, or `Unknown`
+- Highlights likely helmet violations without forcing uncertain detections into false alerts
 
 ## Alerting
 
-The dashboard now supports:
+The dashboard supports:
 
 - Streamlit alert messages in real time
 - Timestamped alert logging in `alerts/alerts.jsonl`
+- Incident snapshots saved in `incidents/snapshots/`
+- Short incident clips saved in `incidents/clips/`
 - Optional beep alert on supported systems
 - Optional SMTP email notification using environment variables
 
@@ -118,7 +124,7 @@ Each record stores:
 
 ## Analytics Dashboard
 
-The Streamlit UI now includes:
+The Streamlit UI includes:
 
 - Live video feed
 - Alerts panel
@@ -127,22 +133,7 @@ The Streamlit UI now includes:
 - Detection trend chart
 - Recent detection table
 - Movement heatmap preview
-
-## Zone-Based Detection
-
-The system supports two zone modes from the sidebar:
-
-- Rectangle zone using percentage sliders
-- Polygon zone using percentage coordinate points
-
-For intrusion monitoring, if an object center enters the selected zone, an alert is triggered and the violating object is highlighted.
-
-## Heatmap Generation
-
-Tracked object centers are accumulated over time to create a density map. The heatmap can be:
-
-- shown as a standalone preview in the analytics panel
-- overlaid on the live surveillance frame
+- Latest incident snapshot preview
 
 ## Tech Stack
 
@@ -179,7 +170,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Download YOLO weights
+### 3. Add model weights
 
 Create:
 
@@ -187,29 +178,26 @@ Create:
 weights/detection/
 ```
 
-Place one or more of these files inside it:
+Place at least:
 
-- `yolov8n.pt`
-- `yolov8s.pt`
-- `yolov8m.pt`
-- `yolov8l.pt`
-- `yolov8x.pt`
+- `yolov8n.pt` for the main detector
+- `helmet.pt` for helmet detection mode
 
 The nano model is recommended for real-time monitoring with lower lag.
 
 ### 4. Run the app
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
 ## Demo Flow
 
 1. Select a YOLOv8 model from the sidebar.
 2. Choose a surveillance use case.
-3. Configure people threshold or restricted zone settings.
+3. Configure thresholds, zone settings, or helmet model settings.
 4. Upload an image or video, or start webcam mode.
-5. Watch alerts, analytics, tracks, counts, and the movement heatmap update in real time.
+5. Watch alerts, analytics, tracks, counts, incident captures, and the movement heatmap update in real time.
 
 ## Screenshots
 
@@ -219,7 +207,7 @@ Existing demo screenshot from the original project:
 
 ## Notes
 
-- Helmet monitoring requires a custom model that includes helmet-related class labels.
+- Helmet monitoring requires a dedicated helmet-trained model.
 - Email alerting depends on valid SMTP credentials.
 - Webcam mode is best used with lightweight weights such as `yolov8n.pt`.
 

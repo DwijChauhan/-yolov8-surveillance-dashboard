@@ -158,6 +158,7 @@ weights/
 # Local runtime data
 alerts/*.jsonl
 logs/*.db
+incidents/
 
 # Personal internship report files
 /PATEL_ANSH_KULDIPKUMAR_Industrial_Internship_Report_CVMU*.docx

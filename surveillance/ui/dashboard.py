@@ -51,6 +51,10 @@ def render_sidebar():
     config.FRAME_SKIP = int(st.sidebar.slider("Process Every Nth Frame", min_value=1, max_value=5, value=config.FRAME_SKIP))
     config.ENABLE_SOUND_ALERT = st.sidebar.checkbox("Enable Sound Alert", value=config.ENABLE_SOUND_ALERT)
     config.ENABLE_EMAIL_ALERT = st.sidebar.checkbox("Enable Email Alert", value=config.ENABLE_EMAIL_ALERT)
+    config.ENABLE_INCIDENT_SNAPSHOTS = st.sidebar.checkbox(
+        "Save Alert Snapshots", value=config.ENABLE_INCIDENT_SNAPSHOTS
+    )
+    config.ENABLE_INCIDENT_CLIPS = st.sidebar.checkbox("Save Alert Clips", value=config.ENABLE_INCIDENT_CLIPS)
     config.SHOW_HEATMAP_OVERLAY = st.sidebar.checkbox("Overlay Heatmap", value=config.SHOW_HEATMAP_OVERLAY)
     config.HEATMAP_OPACITY = float(st.sidebar.slider("Heatmap Opacity", 0.05, 0.80, config.HEATMAP_OPACITY, 0.05))
     st.sidebar.caption("Tip: use `yolov8n.pt` for the lowest latency live feed.")
@@ -142,7 +146,11 @@ def _frame_summary_markdown():
     if config.ACTIVE_USE_CASE == "Intrusion Detection System":
         lines.append(f"**Zone Hits:** {frame.get('zone_hits', 0)}")
     if config.ACTIVE_USE_CASE == "Helmet Detection System":
+        helmet_counts = frame.get("helmet_status_counts", {})
         lines.append(f"**Helmet Violations:** {frame.get('violations', 0)}")
+        lines.append(f"**With Helmet:** {helmet_counts.get('with_helmet', 0)}")
+        lines.append(f"**Without Helmet:** {helmet_counts.get('without_helmet', 0)}")
+        lines.append(f"**Unknown:** {helmet_counts.get('unknown', 0)}")
     if frame.get("support_warning"):
         lines.append(f"**Model Warning:** {frame['support_warning']}")
     return "  \n".join(lines)
@@ -165,6 +173,12 @@ def _render_alert_panel(placeholder):
             f"Tracked objects: {alert_state.get('tracked_objects', 0)} | "
             f"FPS: {alert_state.get('fps', 0.0):.1f}"
         )
+        latest_event = config.RECENT_ALERTS[0] if config.RECENT_ALERTS else None
+        if latest_event and latest_event.get("snapshot_path") and Path(latest_event["snapshot_path"]).exists():
+            st.markdown("**Latest Incident Snapshot**")
+            st.image(str(latest_event["snapshot_path"]), use_container_width=True)
+        if latest_event and latest_event.get("clip_path"):
+            st.caption(f"Latest clip saved to: {latest_event['clip_path']}")
         st.markdown("**Recent Alerts**")
         st.markdown(get_recent_alerts_markdown())
         st.markdown("</div>", unsafe_allow_html=True)

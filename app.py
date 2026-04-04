@@ -7,8 +7,16 @@ from pathlib import Path
 import streamlit as st
 
 import config
+from surveillance.detection import extract_available_class_names, find_supported_helmet_labels
 from surveillance.ui import apply_app_style, render_sidebar
 from utils import infer_uploaded_image, infer_uploaded_video, infer_uploaded_webcam, load_model
+
+
+def _model_class_names(loaded_model):
+    names = getattr(getattr(loaded_model, "model", None), "names", None)
+    if names is None:
+        names = getattr(loaded_model, "names", None)
+    return extract_available_class_names(names)
 
 
 st.set_page_config(
@@ -36,19 +44,42 @@ except Exception as exc:
     st.stop()
 
 if config.ACTIVE_USE_CASE == "Helmet Detection System":
+    primary_model_labels = _model_class_names(model)
+    primary_helmet_labels = find_supported_helmet_labels(primary_model_labels)
     helmet_model_path = Path(config.HELMET_MODEL_PATH).expanduser()
     if not helmet_model_path.is_absolute():
         helmet_model_path = Path.cwd() / helmet_model_path
     if helmet_model_path.exists() and helmet_model_path != model_path:
         try:
-            helmet_model = load_model(helmet_model_path)
-            st.sidebar.success(f"Loaded helmet model: {helmet_model_path.name}")
+            candidate_helmet_model = load_model(helmet_model_path)
+            candidate_labels = _model_class_names(candidate_helmet_model)
+            helmet_labels = find_supported_helmet_labels(candidate_labels)
+            if helmet_labels:
+                helmet_model = candidate_helmet_model
+                st.sidebar.success(
+                    f"Loaded helmet model: {helmet_model_path.name} ({', '.join(helmet_labels[:3])})"
+                )
+            else:
+                label_preview = ", ".join(candidate_labels[:5]) if candidate_labels else "no labels found"
+                st.sidebar.error(
+                    f"{helmet_model_path.name} does not include helmet classes. Detected labels: {label_preview}"
+                )
         except Exception as exc:
             st.sidebar.warning(f"Helmet model could not be loaded: {exc}")
     elif helmet_model_path == model_path:
-        st.sidebar.info("Helmet model path matches the primary model; the app will use the selected main model only.")
+        if primary_helmet_labels:
+            st.sidebar.info("Helmet model path matches the primary model; the app will use the selected main model only.")
+        else:
+            st.sidebar.error(
+                f"The selected main model does not include helmet classes. Detected labels: {', '.join(primary_model_labels[:5])}"
+            )
     else:
         st.sidebar.warning(f"Helmet model not found at {helmet_model_path}")
+
+    if not primary_helmet_labels and helmet_model is None:
+        st.warning(
+            "Helmet mode is enabled, but no helmet-trained model is configured. Replace `weights/detection/helmet.pt` with a model that has helmet or hardhat labels."
+        )
 
 if source_selectbox == config.SOURCES_LIST[0]:
     infer_uploaded_image(confidence, model, helmet_model=helmet_model)

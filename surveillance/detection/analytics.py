@@ -9,6 +9,53 @@ import torch
 import config
 
 
+def _normalize_label(label):
+    return " ".join(str(label).strip().lower().replace("_", " ").replace("-", " ").split())
+
+
+def is_positive_helmet_label(label):
+    normalized = _normalize_label(label)
+    negative_markers = (
+        "no helmet",
+        "without helmet",
+        "no hardhat",
+        "without hardhat",
+        "helmetless",
+    )
+    if any(marker in normalized for marker in negative_markers):
+        return False
+    return "helmet" in normalized or "hardhat" in normalized or "hard hat" in normalized
+
+
+def is_negative_helmet_label(label):
+    normalized = _normalize_label(label)
+    negative_markers = (
+        "no helmet",
+        "without helmet",
+        "no hardhat",
+        "without hardhat",
+        "helmetless",
+    )
+    return any(marker in normalized for marker in negative_markers)
+
+
+def find_supported_helmet_labels(names):
+    return [str(name) for name in names if is_positive_helmet_label(name)]
+
+
+def find_supported_negative_helmet_labels(names):
+    return [str(name) for name in names if is_negative_helmet_label(name)]
+
+
+def helmet_status_label(status):
+    labels = {
+        "with_helmet": "With Helmet",
+        "without_helmet": "Without Helmet",
+        "unknown": "Unknown",
+    }
+    return labels.get(status, str(status))
+
+
 def _to_list(data):
     if isinstance(data, torch.Tensor):
         return data.cpu().tolist()
@@ -155,6 +202,8 @@ def _base_analytics(detections, zone_points):
         "support_warning": None,
         "zone_points": [],
         "alert_boxes": [],
+        "helmet_status_counts": {},
+        "helmet_status_boxes": [],
     }
 
 
@@ -191,11 +240,12 @@ def build_frame_analytics(detections, tracks, frame_shape, available_class_names
         )
 
     elif config.ACTIVE_USE_CASE == "Helmet Detection System":
-        available_names = {name.lower() for name in available_class_names or []}
-        helmet_aliases = {name.lower() for name in config.HELMET_CLASS_NAMES}
-        supported = bool(helmet_aliases & available_names)
+        supported_helmet_labels = find_supported_helmet_labels(available_class_names or [])
+        supported_negative_labels = find_supported_negative_helmet_labels(available_class_names or [])
+        supported = bool(supported_helmet_labels or supported_negative_labels)
         persons = [item for item in detections if item["class_name"].lower() == config.PERSON_CLASS_NAME]
-        helmets = [item for item in detections if item["class_name"].lower() in helmet_aliases]
+        helmets = [item for item in detections if is_positive_helmet_label(item["class_name"])]
+        no_helmets = [item for item in detections if is_negative_helmet_label(item["class_name"])]
         analytics["people_count"] = len(persons)
         if not supported:
             analytics["support_warning"] = (
@@ -203,14 +253,43 @@ def build_frame_analytics(detections, tracks, frame_shape, available_class_names
             )
             analytics["message"] = analytics["support_warning"]
         else:
-            violations = [person for person in persons if not _person_has_helmet(person["box"], helmets)]
+            violations = []
+            unknown = 0
+            helmet_status_boxes = []
+            for person in persons:
+                has_positive = _person_has_helmet(person["box"], helmets)
+                has_negative = _person_has_helmet(person["box"], no_helmets)
+                if has_positive:
+                    status = "with_helmet"
+                elif has_negative:
+                    status = "without_helmet"
+                    violations.append(person)
+                else:
+                    status = "unknown"
+                    unknown += 1
+                helmet_status_boxes.append(
+                    {
+                        "box": person["box"],
+                        "status": status,
+                        "label": helmet_status_label(status),
+                    }
+                )
             analytics["violations"] = len(violations)
             analytics["alert_boxes"] = [item["box"] for item in violations]
+            analytics["helmet_status_boxes"] = helmet_status_boxes
+            analytics["helmet_status_counts"] = {
+                "with_helmet": sum(1 for item in helmet_status_boxes if item["status"] == "with_helmet"),
+                "without_helmet": sum(1 for item in helmet_status_boxes if item["status"] == "without_helmet"),
+                "unknown": sum(1 for item in helmet_status_boxes if item["status"] == "unknown"),
+            }
             analytics["alert_active"] = bool(violations)
-            analytics["message"] = (
-                f"Alert: {len(violations)} person(s) detected without a helmet."
-                if violations
-                else "All detected people appear to be wearing helmets."
-            )
+            if violations:
+                analytics["message"] = f"Alert: {len(violations)} person(s) detected without a helmet."
+                if unknown:
+                    analytics["message"] += f" {unknown} person(s) could not be classified confidently."
+            elif unknown:
+                analytics["message"] = f"No clear helmet violations detected. {unknown} person(s) could not be classified confidently."
+            else:
+                analytics["message"] = "All detected people appear to be wearing helmets."
 
     return analytics

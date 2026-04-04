@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import smtplib
 
+import cv2
+
 import config
 
 try:
@@ -32,10 +34,16 @@ def get_recent_alerts_markdown():
     if not config.RECENT_ALERTS:
         return "- No alerts logged in this session."
 
-    return "\n".join(
-        f"- `{event['timestamp']}` | `{event['use_case']}` | {event['message']}"
-        for event in config.RECENT_ALERTS
-    )
+    lines = []
+    for event in config.RECENT_ALERTS:
+        extras = []
+        if event.get("snapshot_path"):
+            extras.append(f"snapshot: `{Path(event['snapshot_path']).name}`")
+        if event.get("clip_path"):
+            extras.append(f"clip: `{Path(event['clip_path']).name}`")
+        suffix = f" ({', '.join(extras)})" if extras else ""
+        lines.append(f"- `{event['timestamp']}` | `{event['use_case']}` | {event['message']}{suffix}")
+    return "\n".join(lines)
 
 
 def _append_alert_log(event):
@@ -43,6 +51,55 @@ def _append_alert_log(event):
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write(json.dumps(event) + "\n")
+
+
+def _artifact_stem(event):
+    timestamp = event["timestamp"].replace(":", "-")
+    use_case = event["use_case"].lower().replace(" ", "-")
+    return f"{timestamp}_{use_case}"
+
+
+def _save_snapshot(frame, event):
+    if frame is None or not config.ENABLE_INCIDENT_SNAPSHOTS:
+        return None
+
+    snapshot_dir = Path(config.INCIDENT_SNAPSHOTS_DIR)
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_path = snapshot_dir / f"{_artifact_stem(event)}.jpg"
+    cv2.imwrite(str(snapshot_path), frame)
+    return str(snapshot_path)
+
+
+def _save_clip(frames, event, fps):
+    if not frames or not config.ENABLE_INCIDENT_CLIPS:
+        return None
+
+    clip_dir = Path(config.INCIDENT_CLIPS_DIR)
+    clip_dir.mkdir(parents=True, exist_ok=True)
+    clip_path = clip_dir / f"{_artifact_stem(event)}.avi"
+    height, width = frames[0].shape[:2]
+    writer_fps = float(fps or config.INCIDENT_CLIP_FPS or 8.0)
+    fourcc_candidates = ("XVID", "MJPG")
+    writer = None
+    try:
+        for codec in fourcc_candidates:
+            candidate = cv2.VideoWriter(str(clip_path), cv2.VideoWriter_fourcc(*codec), writer_fps, (width, height))
+            if candidate.isOpened():
+                writer = candidate
+                break
+            candidate.release()
+        if writer is None:
+            return None
+        for frame in frames:
+            if frame.shape[:2] != (height, width):
+                resized = cv2.resize(frame, (width, height))
+                writer.write(resized)
+            else:
+                writer.write(frame)
+    finally:
+        if writer is not None:
+            writer.release()
+    return str(clip_path)
 
 
 def _play_sound_alert():
@@ -97,7 +154,7 @@ def _send_email_notification(event):
     return "Email alert sent."
 
 
-def emit_alert_if_needed():
+def emit_alert_if_needed(snapshot_frame=None, incident_frames=None, incident_fps=None):
     state = config.ALERT_STATE or {}
     if not state.get("active"):
         return None
@@ -120,6 +177,12 @@ def emit_alert_if_needed():
         "class_counts": state.get("class_counts", {}),
     }
     deliveries = []
+    snapshot_path = _save_snapshot(snapshot_frame, event)
+    clip_path = _save_clip(incident_frames, event, incident_fps)
+    if snapshot_path:
+        event["snapshot_path"] = snapshot_path
+    if clip_path:
+        event["clip_path"] = clip_path
 
     _append_alert_log(event)
 

@@ -172,8 +172,10 @@ class DeepSortTracker:
                 self.trails.pop(track_id, None)
 
     def annotate_frame(self, frame, tracks, fps=0.0):
-        line_start, line_end = self._line_points(frame.shape)
-        cv2.line(frame, line_start, line_end, (46, 162, 112), 3)
+        show_counting_ui = config.ACTIVE_USE_CASE == "People Counting with Limit"
+        if show_counting_ui:
+            line_start, line_end = self._line_points(frame.shape)
+            cv2.line(frame, line_start, line_end, (46, 162, 112), 3)
 
         for track in tracks:
             x1, y1, x2, y2 = track["box"]
@@ -201,6 +203,8 @@ class DeepSortTracker:
                 2,
                 cv2.LINE_AA,
             )
+        if show_counting_ui:
+            self._draw_counter_panel(frame)
         return frame
 
     def _draw_counter_panel(self, frame):
