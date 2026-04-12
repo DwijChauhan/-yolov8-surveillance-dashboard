@@ -8,7 +8,7 @@ import streamlit as st
 
 import config
 from surveillance.detection import extract_available_class_names, find_supported_helmet_labels
-from surveillance.ui import apply_app_style, render_sidebar
+from surveillance.ui import apply_app_style, render_app_header, render_sidebar
 from utils import infer_uploaded_image, infer_uploaded_video, infer_uploaded_webcam, load_model
 
 
@@ -26,10 +26,8 @@ st.set_page_config(
 )
 apply_app_style()
 
-st.title(config.APP_TITLE)
-st.caption(config.APP_SUBTITLE)
-
 model_type, confidence, source_selectbox = render_sidebar()
+render_app_header(model_type, confidence, source_selectbox)
 model_path = Path(config.DETECTION_MODEL_DIR, str(model_type))
 helmet_model = None
 
